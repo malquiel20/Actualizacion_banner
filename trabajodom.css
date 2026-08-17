@@ -1,0 +1,381 @@
+/* ==========================================================================
+   BANNER ANIMADO - CONFITERÍA ADSO
+   CICLO CONTINUO: BANNER 1 → LÍNEAS → CHOCOLATE → EXPLOSIÓN → BANNER 2 → ...
+   ==========================================================================
+   Todas las variables de personalización están centralizadas en :root.
+   Modifica estos valores para ajustar rápidamente el aspecto del banner
+   sin tocar el resto del CSS.
+   ========================================================================== */
+
+:root {
+  /* ---- Tamaño OBLIGATORIO del banner: 1600 x 900 (16:9), fijo ---- */
+  --banner-width: 1600px;
+  --banner-height: 900px;
+
+  /* ---- Color y brillo de las líneas (dorado, elegante, poco glow) ---- */
+  --line-color: #d9a441;
+  --line-color-soft: rgba(217, 164, 65, 0.35);
+  --glow-strength: 2px;              /* resplandor sutil */
+  --glow-strength-strong: 3px;
+
+  /* ---- Grosor de las líneas: MISMO valor para horizontales y verticales ---- */
+  --line-thickness: 1.5px;
+
+  /* ---- Velocidad de la animación ---- */
+  --h-duration: 4.2s;
+  --v-duration: 5s;
+
+  /* ---- Curva de aceleración: fluida y sin cortes ---- */
+  --ease-curve: cubic-bezier(0.65, 0, 0.35, 1);
+
+  /* ---- Fondo del banner (solo visible una fracción de segundo si las
+     imágenes tardan en cargar) ---- */
+  --bg-color: #150a05;
+
+  /* Color "caliente" de la punta de cada línea (blanco-dorado, sutil) */
+  --line-hot-color: #fff3d6;
+
+  /* ---- Cuadrícula de fragmentación: NO se define aquí.
+     La cantidad de filas/columnas de las onzas la determinan, con
+     absoluta autoridad, las líneas doradas (CONFIG.horizontalCount /
+     CONFIG.verticalCount en trabajoDom.js): filas = horizontalCount+1,
+     columnas = verticalCount+1. trabajoDom.js lee la posición REAL de
+     cada línea ya renderizada (getBoundingClientRect) y corta la imagen
+     de chocolate exactamente por esas coordenadas, así nunca puede haber
+     un desfase entre "donde están las líneas" y "donde se cortan las
+     onzas". Si cambiás la cantidad de líneas, tocá solo CONFIG en el JS. ---- */
+
+  /* Duraciones de la secuencia final (explosión / caída / acumulación / desvanecido) */
+  --shatter-explode-duration: 420ms;
+  --shatter-fall-duration: 600ms;
+  --shatter-hold-duration: 260ms;
+  --shatter-fade-duration: 550ms;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #000;
+  font-family: 'Segoe UI', system-ui, sans-serif;
+}
+
+/* ==========================================================================
+   CONTENEDOR DEL BANNER — TAMAÑO FIJO 1600 x 900, SIN EXCEPCIONES
+   --------------------------------------------------------------------------
+   .banner-wrapper define el tamaño real. .banner vive adentro, absolutamente
+   posicionado y ocupando el 100% del wrapper, con overflow:hidden: esto es
+   lo que garantiza que NINGÚN elemento (líneas, chispas, fragmentos de la
+   explosión) pueda sobresalir del área de 1600 x 900 en ningún momento.
+   ========================================================================== */
+.banner-wrapper {
+  position: relative;
+  /* Mantiene SIEMPRE la proporción exacta 16:9 (1600x900) del diseño
+     original, pero se escala para no ocupar más del 70% del alto de
+     pantalla ni más del 92% del ancho, así nunca "tapa" la pantalla.
+     Como trabajoDom.js mide el tamaño real con getBoundingClientRect(),
+     toda la animación (líneas, cuadrícula, fragmentos) se adapta
+     automáticamente al tamaño final, sea cual sea. */
+  aspect-ratio: 16 / 9;
+  width: 100%;
+  height: min(70vh, var(--banner-height));
+  max-width: 92vw;
+  overflow: hidden;
+}
+
+.banner {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;            /* recorta todo lo que se anime dentro (líneas, fragmentos, chispas) */
+  background: var(--bg-color);
+  isolation: isolate;          /* evita que el glow "sangre" fuera del banner */
+}
+
+/* Viñeta muy sutil para dar profundidad, sin oscurecer el contenido de los banners */
+.banner::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse at center, transparent 60%, rgba(0, 0, 0, 0.32) 100%);
+  z-index: 3;
+}
+
+/* ==========================================================================
+   CAPAS DE LÍNEAS
+   ========================================================================== */
+
+.lines-horizontal,
+.lines-vertical {
+  position: absolute;
+  inset: 0;
+  z-index: 2; /* por encima de los banners, por debajo de los fragmentos */
+  transition: opacity 120ms linear;
+}
+
+/* ==========================================================================
+   CAPAS DE BANNERS (SE TURNAN)
+   --------------------------------------------------------------------------
+   Solo existen DOS elementos .banner-layer en todo el ciclo: en cada
+   instante uno está "al frente" (opacity:1, el banner que se ve) y el otro
+   está precargado en silencio con el SIGUIENTE banner (opacity:0), listo
+   para revelarse en el momento exacto de la explosión. trabajoDom.js
+   intercambia sus roles en cada vuelta del ciclo, así nunca se crean ni
+   acumulan elementos nuevos en el DOM.
+   ========================================================================== */
+.banner-layer {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  opacity: 0;
+  transition: opacity 260ms linear;
+}
+
+.banner-layer-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;      /* llena 1600x900 exactamente, sin deformar ni recortar de más */
+  object-position: center;
+}
+
+/* ==========================================================================
+   BARRA DE CHOCOLATE (capa intermedia)
+   --------------------------------------------------------------------------
+   Es la imagen de chocolate embebida en CHOCO_IMAGE_URL (trabajoDom.js).
+   Se muestra "de una pieza" solo como transición visual; al estallar, la
+   MISMA imagen se recorta en tiempo real siguiendo la cuadrícula real de
+   las líneas (ver triggerBannerShatter en trabajoDom.js), así que su
+   apariencia siempre coincide con la cuadrícula que dibujaron las líneas,
+   sin importar cuántas haya. Aparece cuando TODAS las líneas terminaron
+   su recorrido, por encima de los banners
+   (z-index 1) pero por DEBAJO de las líneas (z-index 2), de modo que las
+   líneas ya dibujadas se ven "cortando" la barra.
+   ========================================================================== */
+.banner-choco {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background-image: var(--choco-image, none);
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 100% 100%;
+  opacity: 0;
+  transition: opacity 260ms ease;
+  will-change: opacity;
+}
+
+/* ==========================================================================
+   LÍNEA HORIZONTAL (se desplaza de izquierda a derecha)
+   ========================================================================== */
+
+.line-h {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  height: var(--line-thickness);
+  transform-origin: left center;
+
+  background: linear-gradient(
+    90deg,
+    var(--line-color) 0%,
+    var(--line-color) 78%,
+    var(--line-hot-color) 92%,
+    var(--line-hot-color) 96%,
+    transparent 100%
+  );
+
+  /* Glow sutil: una sola capa suave, nada de resplandores exagerados */
+  box-shadow: 0 0 var(--glow-strength) var(--line-color-soft);
+  border-radius: 1px;
+  z-index: 2;
+
+  will-change: transform, opacity;
+  transform: scaleX(0);
+  opacity: 0;
+
+  animation-name: drawHorizontal;
+  animation-duration: var(--h-duration);
+  animation-timing-function: var(--ease-curve);
+  animation-iteration-count: 1;
+  animation-fill-mode: forwards;
+}
+
+/* Sombra de "corte" muy discreta debajo de la línea */
+.line-h::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 100%;
+  width: 100%;
+  height: 3px;
+  background: linear-gradient(90deg, rgba(0, 0, 0, 0.16) 0%, transparent 85%);
+  filter: blur(1.5px);
+  z-index: 1;
+}
+
+/* ==========================================================================
+   LÍNEA VERTICAL (se desplaza de arriba hacia abajo)
+   ========================================================================== */
+
+.line-v {
+  position: absolute;
+  top: 0;
+  width: var(--line-thickness);    /* MISMO grosor que .line-h: uniforme en ambos ejes */
+  height: 100%;
+  transform-origin: top center;
+
+  background: linear-gradient(
+    180deg,
+    var(--line-color) 0%,
+    var(--line-color) 78%,
+    var(--line-hot-color) 92%,
+    var(--line-hot-color) 96%,
+    transparent 100%
+  );
+
+  box-shadow: 0 0 var(--glow-strength) var(--line-color-soft);
+  border-radius: 1px;
+  z-index: 2;
+
+  will-change: transform, opacity;
+  transform: scaleY(0);
+  opacity: 0;
+
+  animation-name: drawVertical;
+  animation-duration: var(--v-duration);
+  animation-timing-function: var(--ease-curve);
+  animation-iteration-count: 1;
+  animation-fill-mode: forwards;
+}
+
+.line-v::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 100%;
+  height: 100%;
+  width: 3px;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.16) 0%, transparent 85%);
+  filter: blur(1.5px);
+  z-index: 1;
+}
+
+/* ==========================================================================
+   KEYFRAMES DE LAS LÍNEAS
+   --------------------------------------------------------------------------
+   Animación de una sola pasada: la línea crece desde su borde de origen
+   (scale 0) hasta el borde opuesto (scale 1) y se queda ahí fija gracias a
+   "animation-fill-mode: forwards".
+   ========================================================================== */
+@keyframes drawHorizontal {
+  0% { transform: scaleX(0); opacity: 0; }
+  8% { opacity: 1; }
+  100% { transform: scaleX(1); opacity: 1; }
+}
+
+@keyframes drawVertical {
+  0% { transform: scaleY(0); opacity: 0; }
+  8% { opacity: 1; }
+  100% { transform: scaleY(1); opacity: 1; }
+}
+
+/* ==========================================================================
+   CHISPAS AL FINAL DE CADA LÍNEA (sutiles, doradas)
+   ========================================================================== */
+.spark {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #fffef0 0%, var(--line-hot-color) 45%, var(--line-color) 80%, transparent 100%);
+  box-shadow: 0 0 4px var(--line-color-soft);
+  pointer-events: none;
+  z-index: 4;
+  will-change: transform, opacity;
+}
+
+.spark-ring {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 10px;
+  height: 10px;
+  margin: -5px 0 0 -5px;
+  border-radius: 50%;
+  border: 1px solid var(--line-hot-color);
+  box-shadow: 0 0 5px var(--line-color-soft);
+  pointer-events: none;
+  z-index: 4;
+  will-change: transform, opacity;
+}
+
+/* ==========================================================================
+   CAPA Y FRAGMENTOS DE LA EXPLOSIÓN
+   --------------------------------------------------------------------------
+   .shatter-layer vive DENTRO de .banner (que recorta con overflow:hidden),
+   así que aunque un fragmento intente "caer" más allá del borde, siempre
+   queda contenido dentro del área de 1600 x 900. z-index 5: siempre por
+   encima de banners, chocolate y líneas.
+   ========================================================================== */
+.shatter-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  overflow: hidden;
+  pointer-events: none;
+  /* Perspectiva real: sin esto, rotateX/rotateY de cada onza se verían
+     planos. Un valor más chico = efecto 3D más marcado (las piezas se
+     ven claramente "girar en el espacio" al caer, no solo deslizarse). */
+  perspective: 850px;
+  transform-style: preserve-3d;
+}
+
+.tile {
+  position: absolute;
+  background-repeat: no-repeat;
+  border-radius: 3px;
+  transform-style: preserve-3d;
+  /* Marco dorado brillante + bisel de luz/sombra, igual que la referencia:
+     cada onza se ve como una pieza individual con borde iluminado, no
+     como un rectángulo plano cortado de la foto grande.
+       1) sombra exterior de vuelo/profundidad (ya existía)
+       2) marco dorado fino, pegado al borde de la onza
+       3) resplandor dorado hacia adentro, sutil (el "glow" de la referencia)
+       4) bisel superior claro (como si la luz pegara arriba)
+       5) bisel inferior oscuro (da grosor/volumen al chocolate) */
+  box-shadow:
+    0 10px 18px rgba(0, 0, 0, 0.4),
+    inset 0 0 0 1.5px var(--line-color),
+    inset 0 0 9px 1px var(--line-color-soft),
+    inset 0 3px 5px rgba(255, 255, 255, 0.16),
+    inset 0 -5px 8px rgba(0, 0, 0, 0.5);
+  /* Leve resplandor dorado también hacia afuera del borde, como en la referencia */
+  outline: 1px solid var(--line-color-soft);
+  outline-offset: -1px;
+  will-change: transform, opacity;
+  backface-visibility: hidden;
+}
+
+/* Pequeños destellos de luz en las esquinas superiores, como en la
+   referencia (el reflejo que hace ver "brillante" el marco dorado). */
+.tile::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 14% 12%, rgba(255, 255, 255, 0.4), transparent 24%),
+    radial-gradient(circle at 86% 10%, rgba(255, 255, 255, 0.28), transparent 22%);
+  mix-blend-mode: screen;
+}

@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Banner Animado - Confitería Adso</title>
+  <link rel="stylesheet" href="trabajodom.css" />
+</head>
+<body>
+
+  <!--
+    Banner publicitario de 1600x900 (16:9) con transición animada entre
+    3 banners, usando una barra de chocolate como elemento de transición.
+
+    ESTRUCTURA:
+      #bannerWrapper       → tamaño fijo 1600x900, overflow:hidden
+        #banner            → capa base, también con overflow:hidden
+                              (garantiza que nada -líneas, chispas o
+                              fragmentos de la explosión- sobresalga)
+
+          .banner-layer (x2, bannerLayerA / bannerLayerB)
+                              → las DOS únicas capas de banner que existen.
+                                Se turnan los roles "visible" / "precargada
+                                en silencio" en cada vuelta del ciclo
+                                (ver trabajoDom.js → advanceCycle()).
+
+          .banner-choco       → imagen real de la barra de chocolate
+                                (assets/chocolate-bar.png), aparece cuando
+                                todas las líneas terminan su recorrido.
+
+          .lines-horizontal /
+          .lines-vertical     → líneas que se inyectan dinámicamente desde
+                                trabajoDom.js y dibujan la cuadrícula.
+
+          .shatter-layer      → onzas de chocolate generadas en el momento
+                                de la explosión. Vive DENTRO de #banner,
+                                así que queda recortada por sus bordes y
+                                ningún fragmento puede salir del área de
+                                1600x900.
+  -->
+  <div id="bannerWrapper" class="banner-wrapper">
+    <div id="banner" class="banner">
+
+      <div class="banner-layer" id="bannerLayerA">
+        <img class="banner-layer-img" id="bannerLayerAImg" src="" alt="Banner promocional Confitería Adso" />
+      </div>
+      <div class="banner-layer" id="bannerLayerB">
+        <img class="banner-layer-img" id="bannerLayerBImg" src="" alt="Banner promocional Confitería Adso" />
+      </div>
+
+      <div class="banner-choco" id="bannerChoco"></div>
+
+      <div class="lines-horizontal" id="linesHorizontal"></div>
+      <div class="lines-vertical" id="linesVertical"></div>
+
+      <div class="shatter-layer" id="shatterLayer"></div>
+    </div>
+  </div>
+
+  <script src="trabajoDom.js"></script>
+</body>
+</html>
